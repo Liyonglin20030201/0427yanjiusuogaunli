@@ -18,8 +18,11 @@ import {
   Divider,
   Descriptions,
   List,
+  Tabs,
+  Radio,
+  Badge,
 } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined, SearchOutlined, ReloadOutlined, ToolOutlined, CarOutlined, CheckOutlined, WarningOutlined } from '@ant-design/icons';
+import { PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined, SearchOutlined, ReloadOutlined, ToolOutlined, CarOutlined, CheckOutlined, WarningOutlined, FileTextOutlined, CloseOutlined } from '@ant-design/icons';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   fetchEquipment,
@@ -30,10 +33,15 @@ import {
   addMaintenance,
   scrapEquipment,
   deleteEquipment,
+  applyScrapEquipment,
+  approveScrapEquipment,
+  fetchPendingScrapApplications,
   selectEquipmentList,
   selectEquipmentPagination,
   selectEquipmentLoading,
   selectCurrentUser,
+  selectPendingScrapApplications,
+  selectPendingScrapPagination,
 } from '../../features/equipment/equipmentSlice';
 import { fetchPersonnel, selectPersonnelList } from '../../features/personnel/personnelSlice';
 import dayjs from 'dayjs';
@@ -41,6 +49,7 @@ import dayjs from 'dayjs';
 const { Option } = Select;
 const { TextArea } = Input;
 const { Search } = Input;
+const { TabPane } = Tabs;
 
 const EquipmentPage = () => {
   const dispatch = useDispatch();
@@ -49,11 +58,16 @@ const EquipmentPage = () => {
   const loading = useSelector(selectEquipmentLoading);
   const personnelList = useSelector(selectPersonnelList);
   const currentUser = useSelector(selectCurrentUser);
+  const pendingScrapApplications = useSelector(selectPendingScrapApplications);
+  const pendingScrapPagination = useSelector(selectPendingScrapPagination);
 
+  const [activeTab, setActiveTab] = useState('equipment');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isBorrowModalOpen, setIsBorrowModalOpen] = useState(false);
   const [isMaintenanceModalOpen, setIsMaintenanceModalOpen] = useState(false);
   const [isScrapModalOpen, setIsScrapModalOpen] = useState(false);
+  const [isApplyScrapModalOpen, setIsApplyScrapModalOpen] = useState(false);
+  const [isApproveScrapModalOpen, setIsApproveScrapModalOpen] = useState(false);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [currentEquipment, setCurrentEquipment] = useState(null);
   const [mode, setMode] = useState('create');
@@ -61,6 +75,8 @@ const EquipmentPage = () => {
   const [borrowForm] = Form.useForm();
   const [maintenanceForm] = Form.useForm();
   const [scrapForm] = Form.useForm();
+  const [applyScrapForm] = Form.useForm();
+  const [approveScrapForm] = Form.useForm();
   const [searchParams, setSearchParams] = useState({
     search: '',
     type: '',
@@ -154,6 +170,32 @@ const EquipmentPage = () => {
     setIsScrapModalOpen(true);
   };
 
+  const handleApplyScrap = (record) => {
+    setCurrentEquipment(record);
+    applyScrapForm.resetFields();
+    setIsApplyScrapModalOpen(true);
+  };
+
+  const handleApproveScrap = (record) => {
+    setCurrentEquipment(record);
+    approveScrapForm.resetFields();
+    setIsApproveScrapModalOpen(true);
+  };
+
+  const loadPendingScrapApplications = (page = 1) => {
+    dispatch(fetchPendingScrapApplications({
+      page,
+      limit: 10,
+    }));
+  };
+
+  const handleTabChange = (key) => {
+    setActiveTab(key);
+    if (key === 'scrap-approval') {
+      loadPendingScrapApplications(1);
+    }
+  };
+
   const handleDelete = (id) => {
     dispatch(deleteEquipment(id))
       .unwrap()
@@ -245,6 +287,41 @@ const EquipmentPage = () => {
     }
   };
 
+  const handleApplyScrapSubmit = async () => {
+    try {
+      const values = await applyScrapForm.validateFields();
+      
+      await dispatch(applyScrapEquipment({
+        id: currentEquipment._id,
+        data: values,
+      })).unwrap();
+      
+      message.success('报废申请提交成功');
+      setIsApplyScrapModalOpen(false);
+    } catch (error) {
+      message.error(error || '提交失败');
+    }
+  };
+
+  const handleApproveScrapSubmit = async () => {
+    try {
+      const values = await approveScrapForm.validateFields();
+      
+      await dispatch(approveScrapEquipment({
+        id: currentEquipment._id,
+        data: values,
+      })).unwrap();
+      
+      message.success(values.status === '已通过' ? '报废申请已通过，设备已报废' : '报废申请已驳回');
+      setIsApproveScrapModalOpen(false);
+      if (activeTab === 'scrap-approval') {
+        loadPendingScrapApplications(1);
+      }
+    } catch (error) {
+      message.error(error || '审批失败');
+    }
+  };
+
   const getStatusTag = (status) => {
     const colorMap = {
       '可用': 'success',
@@ -319,7 +396,7 @@ const EquipmentPage = () => {
     {
       title: '操作',
       key: 'action',
-      width: 250,
+      width: 280,
       fixed: 'right',
       render: (_, record) => (
         <Space size="small" wrap>
@@ -371,15 +448,25 @@ const EquipmentPage = () => {
               维护
             </Button>
           )}
+          {record.status !== '已报废' && record.status !== '借用中' && !record.scrapApplication && (
+            <Button
+              type="link"
+              icon={<FileTextOutlined />}
+              onClick={() => handleApplyScrap(record)}
+              size="small"
+            >
+              申请报废
+            </Button>
+          )}
           {isAdmin && record.status !== '已报废' && (
             <Popconfirm
-              title="确定要报废该设备吗？"
+              title="确定要直接报废该设备吗？"
               onConfirm={() => handleScrap(record)}
               okText="确定"
               cancelText="取消"
             >
-              <Button type="link" icon={<WarningOutlined />} size="small">
-                报废
+              <Button type="link" danger icon={<WarningOutlined />} size="small">
+                直接报废
               </Button>
             </Popconfirm>
           )}
@@ -400,28 +487,92 @@ const EquipmentPage = () => {
     },
   ];
 
+  const scrapApprovalColumns = [
+    {
+      title: '设备编号',
+      dataIndex: 'equipmentId',
+      key: 'equipmentId',
+      width: 120,
+    },
+    {
+      title: '设备名称',
+      dataIndex: 'name',
+      key: 'name',
+      width: 150,
+    },
+    {
+      title: '类型',
+      dataIndex: 'type',
+      key: 'type',
+      width: 100,
+      render: (type) => <Tag>{type}</Tag>,
+    },
+    {
+      title: '购买价格',
+      dataIndex: 'purchasePrice',
+      key: 'purchasePrice',
+      width: 120,
+      render: (price) => `¥${price?.toLocaleString() || 0}`,
+    },
+    {
+      title: '申请人',
+      key: 'applicant',
+      width: 120,
+      render: (_, record) => record.scrapApplication?.applicant?.name || '-',
+    },
+    {
+      title: '申请日期',
+      key: 'applicationDate',
+      width: 120,
+      render: (_, record) => record.scrapApplication?.applicationDate 
+        ? dayjs(record.scrapApplication.applicationDate).format('YYYY-MM-DD') 
+        : '-',
+    },
+    {
+      title: '申请状态',
+      key: 'applicationStatus',
+      width: 100,
+      render: (_, record) => (
+        <Badge status="warning" text={record.scrapApplication?.status || '待审批'} />
+      ),
+    },
+    {
+      title: '操作',
+      key: 'action',
+      width: 150,
+      fixed: 'right',
+      render: (_, record) => (
+        <Space size="small">
+          <Button
+            type="link"
+            icon={<EyeOutlined />}
+            onClick={() => handleDetail(record)}
+            size="small"
+          >
+            查看
+          </Button>
+          <Button
+            type="link"
+            icon={<CheckOutlined />}
+            onClick={() => handleApproveScrap(record)}
+            size="small"
+            type="primary"
+          >
+            审批
+          </Button>
+        </Space>
+      ),
+    },
+  ];
+
   const equipmentTypes = ['科研设备', '办公设备', '实验室设备', '测量仪器', '其他'];
   const equipmentStatuses = ['可用', '借用中', '维护中', '维修中', '待报废', '已报废'];
   const departments = ['研发一部', '研发二部', '研发三部', '行政部', '财务部', '人力资源部', '市场部', '技术支持部'];
   const maintenanceTypes = ['日常维护', '故障维修', '定期检查'];
   const maintenanceResults = ['正常', '需继续观察', '待维修'];
 
-  return (
-    <div>
-      <div className="page-header">
-        <h2 className="page-title">设备管理</h2>
-        <Space>
-          <Button icon={<ReloadOutlined />} onClick={() => loadEquipment(1)}>
-            刷新
-          </Button>
-          {isManager && (
-            <Button type="primary" icon={<PlusOutlined />} onClick={handleCreate}>
-              登记设备
-            </Button>
-          )}
-        </Space>
-      </div>
-
+  const renderEquipmentList = () => (
+    <>
       <Card className="search-form" style={{ marginBottom: 16 }}>
         <Row gutter={[16, 16]}>
           <Col xs={24} sm={12} md={6}>
@@ -485,9 +636,82 @@ const EquipmentPage = () => {
             showTotal: (total) => `共 ${total} 条`,
           }}
           onChange={handleTableChange}
-          scroll={{ x: 1400 }}
+          scroll={{ x: 1600 }}
         />
       </Card>
+    </>
+  );
+
+  const renderScrapApprovalList = () => (
+    <Card className="table-container">
+      <div style={{ marginBottom: 16 }}>
+        <Button icon={<ReloadOutlined />} onClick={() => loadPendingScrapApplications(1)}>
+          刷新
+        </Button>
+      </div>
+      <Table
+        columns={scrapApprovalColumns}
+        dataSource={pendingScrapApplications}
+        rowKey="_id"
+        loading={loading}
+        pagination={{
+          current: pendingScrapPagination.page,
+          pageSize: pendingScrapPagination.limit,
+          total: pendingScrapPagination.total,
+          showSizeChanger: false,
+          showTotal: (total) => `共 ${total} 条待审批`,
+        }}
+        onChange={(pagination) => loadPendingScrapApplications(pagination.current)}
+        scroll={{ x: 1100 }}
+      />
+    </Card>
+  );
+
+  return (
+    <div>
+      <div className="page-header">
+        <h2 className="page-title">设备管理</h2>
+        <Space>
+          <Button icon={<ReloadOutlined />} onClick={() => {
+            if (activeTab === 'equipment') {
+              loadEquipment(1);
+            } else {
+              loadPendingScrapApplications(1);
+            }
+          }}>
+            刷新
+          </Button>
+          {isManager && activeTab === 'equipment' && (
+            <Button type="primary" icon={<PlusOutlined />} onClick={handleCreate}>
+              登记设备
+            </Button>
+          )}
+        </Space>
+      </div>
+
+      <Tabs activeKey={activeTab} onChange={handleTabChange}>
+        <TabPane tab="设备列表" key="equipment">
+          {renderEquipmentList()}
+        </TabPane>
+        {isManager && (
+          <TabPane 
+            tab={
+              <span>
+                报废审批
+                {pendingScrapPagination.total > 0 && (
+                  <Badge 
+                    count={pendingScrapPagination.total} 
+                    style={{ marginLeft: 8 }} 
+                  />
+                )}
+              </span>
+            } 
+            key="scrap-approval"
+          >
+            {renderScrapApprovalList()}
+          </TabPane>
+        )}
+      </Tabs>
 
       <Modal
         title={mode === 'create' ? '登记设备' : '编辑设备'}
@@ -789,6 +1013,66 @@ const EquipmentPage = () => {
       </Modal>
 
       <Modal
+        title="申请报废"
+        open={isApplyScrapModalOpen}
+        onOk={handleApplyScrapSubmit}
+        onCancel={() => setIsApplyScrapModalOpen(false)}
+        width={500}
+        okText="提交申请"
+        cancelText="取消"
+      >
+        <Form
+          form={applyScrapForm}
+          layout="vertical"
+        >
+          <Form.Item
+            name="reason"
+            label="报废申请理由"
+            rules={[{ required: true, message: '请输入报废申请理由' }]}
+          >
+            <TextArea placeholder="请详细描述报废申请理由" rows={4} />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title="审批报废申请"
+        open={isApproveScrapModalOpen}
+        onOk={handleApproveScrapSubmit}
+        onCancel={() => setIsApproveScrapModalOpen(false)}
+        width={500}
+        okText="确定"
+        cancelText="取消"
+      >
+        <Form
+          form={approveScrapForm}
+          layout="vertical"
+          initialValues={{ status: '已通过' }}
+        >
+          <Form.Item
+            name="status"
+            label="审批结果"
+            rules={[{ required: true, message: '请选择审批结果' }]}
+          >
+            <Radio.Group>
+              <Radio.Button value="已通过" style={{ color: '#52c41a' }}>
+                <CheckOutlined /> 通过
+              </Radio.Button>
+              <Radio.Button value="已驳回" style={{ color: '#ff4d4f' }}>
+                <CloseOutlined /> 驳回
+              </Radio.Button>
+            </Radio.Group>
+          </Form.Item>
+          <Form.Item
+            name="approvalComment"
+            label="审批意见"
+          >
+            <TextArea placeholder="请输入审批意见（可选）" rows={4} />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
         title="设备详情"
         open={isDetailOpen}
         onCancel={() => setIsDetailOpen(false)}
@@ -879,6 +1163,40 @@ const EquipmentPage = () => {
                       </List.Item>
                     )}
                   />
+                </div>
+              </>
+            )}
+
+            {currentEquipment.scrapApplication && (
+              <>
+                <Divider />
+                <div>
+                  <h3 style={{ marginBottom: 16, color: '#1890ff' }}>报废申请信息</h3>
+                  <Row gutter={16}>
+                    <Col span={12}>
+                      <p><strong>申请人：</strong>{currentEquipment.scrapApplication.applicant?.name || '-'}</p>
+                    </Col>
+                    <Col span={12}>
+                      <p><strong>申请日期：</strong>{currentEquipment.scrapApplication.applicationDate ? dayjs(currentEquipment.scrapApplication.applicationDate).format('YYYY-MM-DD') : '-'}</p>
+                    </Col>
+                  </Row>
+                  <p><strong>申请状态：</strong>{currentEquipment.scrapApplication.status}</p>
+                  <p><strong>申请理由：</strong>{currentEquipment.scrapApplication.reason}</p>
+                  {currentEquipment.scrapApplication.status !== '待审批' && (
+                    <>
+                      <Row gutter={16}>
+                        <Col span={12}>
+                          <p><strong>审批人：</strong>{currentEquipment.scrapApplication.approver?.name || '-'}</p>
+                        </Col>
+                        <Col span={12}>
+                          <p><strong>审批日期：</strong>{currentEquipment.scrapApplication.approvalDate ? dayjs(currentEquipment.scrapApplication.approvalDate).format('YYYY-MM-DD') : '-'}</p>
+                        </Col>
+                      </Row>
+                      {currentEquipment.scrapApplication.approvalComment && (
+                        <p><strong>审批意见：</strong>{currentEquipment.scrapApplication.approvalComment}</p>
+                      )}
+                    </>
+                  )}
                 </div>
               </>
             )}

@@ -65,6 +65,37 @@ const borrowingRecordSchema = new mongoose.Schema({
   }
 });
 
+const scrapApplicationSchema = new mongoose.Schema({
+  applicant: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Personnel',
+    required: true
+  },
+  applicationDate: {
+    type: Date,
+    default: Date.now
+  },
+  reason: {
+    type: String,
+    required: true
+  },
+  status: {
+    type: String,
+    enum: ['待审批', '已通过', '已驳回'],
+    default: '待审批'
+  },
+  approver: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Personnel'
+  },
+  approvalDate: {
+    type: Date
+  },
+  approvalComment: {
+    type: String
+  }
+});
+
 const equipmentSchema = new mongoose.Schema({
   equipmentId: {
     type: String,
@@ -137,6 +168,7 @@ const equipmentSchema = new mongoose.Schema({
   },
   maintenanceRecords: [maintenanceRecordSchema],
   borrowingRecords: [borrowingRecordSchema],
+  scrapApplication: scrapApplicationSchema,
   scrapReason: {
     type: String
   },

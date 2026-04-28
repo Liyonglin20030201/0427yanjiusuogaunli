@@ -57,6 +57,10 @@ export const projectApi = {
   update: (id, data) => api.put(`/projects/${id}`, data),
   delete: (id) => api.delete(`/projects/${id}`),
   getStats: () => api.get('/projects/stats/summary'),
+  getBudgetAllocations: (projectId) => api.get(`/projects/${projectId}/budget-allocations`),
+  createBudgetAllocation: (projectId, data) => api.post(`/projects/${projectId}/budget-allocations`, data),
+  updateBudgetAllocation: (projectId, allocationId, data) => api.put(`/projects/${projectId}/budget-allocations/${allocationId}`, data),
+  deleteBudgetAllocation: (projectId, allocationId) => api.delete(`/projects/${projectId}/budget-allocations/${allocationId}`),
 };
 
 export const achievementApi = {
@@ -77,6 +81,9 @@ export const equipmentApi = {
   borrow: (id, data) => api.post(`/equipment/${id}/borrow`, data),
   return: (id, data) => api.post(`/equipment/${id}/return`, data),
   addMaintenance: (id, data) => api.post(`/equipment/${id}/maintenance`, data),
+  applyScrap: (id, data) => api.post(`/equipment/${id}/apply-scrap`, data),
+  approveScrap: (id, data) => api.put(`/equipment/${id}/approve-scrap`, data),
+  getPendingScrapApplications: (params) => api.get('/equipment/scrap-applications/pending', { params }),
   scrap: (id, data) => api.post(`/equipment/${id}/scrap`, data),
   delete: (id) => api.delete(`/equipment/${id}`),
   getStats: () => api.get('/equipment/stats/summary'),

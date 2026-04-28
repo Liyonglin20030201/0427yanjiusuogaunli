@@ -18,8 +18,19 @@ import {
   Divider,
   List,
   Progress,
+  Tabs,
+  Statistic,
 } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined, SearchOutlined, ReloadOutlined, DollarOutlined } from '@ant-design/icons';
+import {
+  PlusOutlined,
+  EditOutlined,
+  DeleteOutlined,
+  EyeOutlined,
+  SearchOutlined,
+  ReloadOutlined,
+  DollarOutlined,
+  FundOutlined,
+} from '@ant-design/icons';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   fetchProjects,
@@ -32,11 +43,15 @@ import {
   selectCurrentUser,
 } from '../../features/projects/projectSlice';
 import { fetchPersonnel, selectPersonnelList } from '../../features/personnel/personnelSlice';
+import { projectApi } from '../../services/api';
 import dayjs from 'dayjs';
 
 const { Option } = Select;
 const { TextArea } = Input;
 const { Search } = Input;
+const { TabPane } = Tabs;
+
+const budgetCategories = ['设备费', '材料费', '差旅费', '会议费', '劳务费', '其他'];
 
 const ProjectPage = () => {
   const dispatch = useDispatch();
@@ -48,14 +63,24 @@ const ProjectPage = () => {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
+  const [isBudgetModalOpen, setIsBudgetModalOpen] = useState(false);
   const [currentProject, setCurrentProject] = useState(null);
+  const [currentBudgetAllocation, setCurrentBudgetAllocation] = useState(null);
+  const [budgetMode, setBudgetMode] = useState('create');
   const [mode, setMode] = useState('create');
   const [form] = Form.useForm();
+  const [budgetForm] = Form.useForm();
   const [searchParams, setSearchParams] = useState({
     search: '',
     type: '',
     status: '',
   });
+  const [budgetAllocations, setBudgetAllocations] = useState([]);
+  const [budgetSummary, setBudgetSummary] = useState({
+    totalBudget: 0,
+    totalUsed: 0,
+  });
+  const [budgetLoading, setBudgetLoading] = useState(false);
 
   const isAdmin = currentUser?.role === 'admin';
   const isManager = currentUser?.role === 'manager' || isAdmin;
@@ -75,6 +100,22 @@ const ProjectPage = () => {
       limit: 10,
       ...searchParams,
     }));
+  };
+
+  const loadBudgetAllocations = async (projectId) => {
+    setBudgetLoading(true);
+    try {
+      const response = await projectApi.getBudgetAllocations(projectId);
+      setBudgetAllocations(response.data.budgetAllocations || []);
+      setBudgetSummary({
+        totalBudget: response.data.totalBudget || 0,
+        totalUsed: response.data.totalUsed || 0,
+      });
+    } catch (error) {
+      message.error('获取预算分配失败');
+    } finally {
+      setBudgetLoading(false);
+    }
   };
 
   const handleTableChange = (pagination) => {
@@ -112,6 +153,7 @@ const ProjectPage = () => {
 
   const handleDetail = (record) => {
     setCurrentProject(record);
+    loadBudgetAllocations(record._id);
     setIsDetailOpen(true);
   };
 
@@ -152,6 +194,55 @@ const ProjectPage = () => {
     }
   };
 
+  const handleCreateBudget = () => {
+    setBudgetMode('create');
+    setCurrentBudgetAllocation(null);
+    budgetForm.resetFields();
+    setIsBudgetModalOpen(true);
+  };
+
+  const handleEditBudget = (record) => {
+    setBudgetMode('edit');
+    setCurrentBudgetAllocation(record);
+    budgetForm.setFieldsValue({
+      ...record,
+    });
+    setIsBudgetModalOpen(true);
+  };
+
+  const handleDeleteBudget = async (allocationId) => {
+    try {
+      await projectApi.deleteBudgetAllocation(currentProject._id, allocationId);
+      message.success('删除成功');
+      loadBudgetAllocations(currentProject._id);
+    } catch (error) {
+      message.error(error.response?.data?.message || '删除失败');
+    }
+  };
+
+  const handleBudgetSubmit = async () => {
+    try {
+      const values = await budgetForm.validateFields();
+      
+      if (budgetMode === 'create') {
+        await projectApi.createBudgetAllocation(currentProject._id, values);
+        message.success('创建成功');
+      } else {
+        await projectApi.updateBudgetAllocation(
+          currentProject._id,
+          currentBudgetAllocation._id,
+          values
+        );
+        message.success('更新成功');
+      }
+
+      setIsBudgetModalOpen(false);
+      loadBudgetAllocations(currentProject._id);
+    } catch (error) {
+      message.error(error.response?.data?.message || '操作失败');
+    }
+  };
+
   const getStatusTag = (status) => {
     const colorMap = {
       '申请中': 'warning',
@@ -168,6 +259,17 @@ const ProjectPage = () => {
     if (progressNum >= 100) return 'success';
     if (progressNum >= 75) return 'active';
     if (progressNum >= 50) return 'active';
+    return 'normal';
+  };
+
+  const getExecutionProgress = (used, allocated) => {
+    if (allocated === 0) return 0;
+    return Math.min((used / allocated) * 100, 100);
+  };
+
+  const getExecutionColor = (percentage) => {
+    if (percentage >= 100) return 'exception';
+    if (percentage >= 80) return 'active';
     return 'normal';
   };
 
@@ -260,6 +362,85 @@ const ProjectPage = () => {
             <Popconfirm
               title="确定要删除该项目吗？"
               onConfirm={() => handleDelete(record._id)}
+              okText="确定"
+              cancelText="取消"
+            >
+              <Button type="link" danger icon={<DeleteOutlined />} size="small">
+                删除
+              </Button>
+            </Popconfirm>
+          )}
+        </Space>
+      ),
+    },
+  ];
+
+  const budgetColumns = [
+    {
+      title: '预算类别',
+      dataIndex: 'category',
+      key: 'category',
+      width: 120,
+      render: (category) => <Tag color="blue">{category}</Tag>,
+    },
+    {
+      title: '分配金额',
+      dataIndex: 'amount',
+      key: 'amount',
+      width: 120,
+      render: (amount) => `${amount?.toLocaleString() || 0} 万`,
+    },
+    {
+      title: '已使用金额',
+      dataIndex: 'usedAmount',
+      key: 'usedAmount',
+      width: 120,
+      render: (usedAmount) => `${usedAmount?.toLocaleString() || 0} 万`,
+    },
+    {
+      title: '执行进度',
+      key: 'executionProgress',
+      width: 200,
+      render: (_, record) => {
+        const progress = getExecutionProgress(record.usedAmount || 0, record.amount || 0);
+        return (
+          <Progress
+            percent={parseInt(progress.toFixed(0))}
+            size="small"
+            status={getExecutionColor(progress)}
+            format={() => `${record.usedAmount || 0}/${record.amount || 0} 万 (${progress.toFixed(1)}%)`}
+          />
+        );
+      },
+    },
+    {
+      title: '描述',
+      dataIndex: 'description',
+      key: 'description',
+      ellipsis: true,
+      render: (description) => description || '-',
+    },
+    {
+      title: '操作',
+      key: 'action',
+      width: 150,
+      fixed: 'right',
+      render: (_, record) => (
+        <Space size="small">
+          {isManager && (
+            <Button
+              type="link"
+              icon={<EditOutlined />}
+              onClick={() => handleEditBudget(record)}
+              size="small"
+            >
+              编辑
+            </Button>
+          )}
+          {isManager && (
+            <Popconfirm
+              title="确定要删除该预算分配吗？"
+              onConfirm={() => handleDeleteBudget(record._id)}
               okText="确定"
               cancelText="取消"
             >
@@ -502,96 +683,235 @@ const ProjectPage = () => {
         open={isDetailOpen}
         onCancel={() => setIsDetailOpen(false)}
         footer={null}
-        width={800}
+        width={900}
       >
         {currentProject && (
           <div className="detail-drawer">
-            <div style={{ marginBottom: 24 }}>
-              <h3 style={{ marginBottom: 16, color: '#1890ff' }}>基本信息</h3>
-              <Row gutter={16}>
-                <Col span={8}>
-                  <p><strong>项目编号：</strong>{currentProject.projectId}</p>
-                </Col>
-                <Col span={8}>
-                  <p><strong>类型：</strong><Tag>{currentProject.type}</Tag></p>
-                </Col>
-                <Col span={8}>
-                  <p><strong>状态：</strong>{getStatusTag(currentProject.status)}</p>
-                </Col>
-              </Row>
-              <p><strong>项目名称：</strong>{currentProject.name}</p>
-              <Row gutter={16}>
-                <Col span={12}>
-                  <p><strong>负责人：</strong>{currentProject.leader?.name || '-'}</p>
-                </Col>
-                <Col span={12}>
-                  <p><strong>总预算：</strong>{currentProject.totalBudget} 万元</p>
-                </Col>
-              </Row>
-              <p><strong>进度：</strong></p>
-              <Progress
-                percent={parseInt(currentProject.progress)}
-                status={getProgressColor(currentProject.progress)}
-              />
-            </div>
-
-            <Divider />
-
-            <div style={{ marginBottom: 24 }}>
-              <h3 style={{ marginBottom: 16, color: '#1890ff' }}>日期信息</h3>
-              <Row gutter={16}>
-                <Col span={12}>
-                  <p><strong>申请日期：</strong>{currentProject.applicationDate ? dayjs(currentProject.applicationDate).format('YYYY-MM-DD') : '-'}</p>
-                </Col>
-                <Col span={12}>
-                  <p><strong>批准日期：</strong>{currentProject.approvalDate ? dayjs(currentProject.approvalDate).format('YYYY-MM-DD') : '-'}</p>
-                </Col>
-              </Row>
-              <Row gutter={16}>
-                <Col span={12}>
-                  <p><strong>开始日期：</strong>{currentProject.startDate ? dayjs(currentProject.startDate).format('YYYY-MM-DD') : '-'}</p>
-                </Col>
-                <Col span={12}>
-                  <p><strong>结束日期：</strong>{currentProject.endDate ? dayjs(currentProject.endDate).format('YYYY-MM-DD') : '-'}</p>
-                </Col>
-              </Row>
-            </div>
-
-            <Divider />
-
-            <div style={{ marginBottom: 24 }}>
-              <h3 style={{ marginBottom: 16, color: '#1890ff' }}>项目成员</h3>
-              {currentProject.members?.length > 0 ? (
-                <List
-                  size="small"
-                  dataSource={currentProject.members}
-                  renderItem={(member) => (
-                    <List.Item>{member.name} - {member.title}</List.Item>
-                  )}
-                />
-              ) : (
-                <p style={{ color: '#999' }}>暂无成员</p>
-              )}
-            </div>
-
-            <Divider />
-
-            <div style={{ marginBottom: 24 }}>
-              <h3 style={{ marginBottom: 16, color: '#1890ff' }}>项目描述</h3>
-              <p>{currentProject.description || '暂无描述'}</p>
-            </div>
-
-            {currentProject.objectives && (
-              <>
-                <Divider />
-                <div>
-                  <h3 style={{ marginBottom: 16, color: '#1890ff' }}>项目目标</h3>
-                  <p>{currentProject.objectives}</p>
+            <Tabs defaultActiveKey="basic">
+              <TabPane
+                tab={
+                  <span>
+                    <EyeOutlined /> 基本信息
+                  </span>
+                }
+                key="basic"
+              >
+                <div style={{ marginBottom: 24 }}>
+                  <h3 style={{ marginBottom: 16, color: '#1890ff' }}>基本信息</h3>
+                  <Row gutter={16}>
+                    <Col span={8}>
+                      <p><strong>项目编号：</strong>{currentProject.projectId}</p>
+                    </Col>
+                    <Col span={8}>
+                      <p><strong>类型：</strong><Tag>{currentProject.type}</Tag></p>
+                    </Col>
+                    <Col span={8}>
+                      <p><strong>状态：</strong>{getStatusTag(currentProject.status)}</p>
+                    </Col>
+                  </Row>
+                  <p><strong>项目名称：</strong>{currentProject.name}</p>
+                  <Row gutter={16}>
+                    <Col span={12}>
+                      <p><strong>负责人：</strong>{currentProject.leader?.name || '-'}</p>
+                    </Col>
+                    <Col span={12}>
+                      <p><strong>总预算：</strong>{currentProject.totalBudget} 万元</p>
+                    </Col>
+                  </Row>
+                  <p><strong>进度：</strong></p>
+                  <Progress
+                    percent={parseInt(currentProject.progress)}
+                    status={getProgressColor(currentProject.progress)}
+                  />
                 </div>
-              </>
-            )}
+
+                <Divider />
+
+                <div style={{ marginBottom: 24 }}>
+                  <h3 style={{ marginBottom: 16, color: '#1890ff' }}>日期信息</h3>
+                  <Row gutter={16}>
+                    <Col span={12}>
+                      <p><strong>申请日期：</strong>{currentProject.applicationDate ? dayjs(currentProject.applicationDate).format('YYYY-MM-DD') : '-'}</p>
+                    </Col>
+                    <Col span={12}>
+                      <p><strong>批准日期：</strong>{currentProject.approvalDate ? dayjs(currentProject.approvalDate).format('YYYY-MM-DD') : '-'}</p>
+                    </Col>
+                  </Row>
+                  <Row gutter={16}>
+                    <Col span={12}>
+                      <p><strong>开始日期：</strong>{currentProject.startDate ? dayjs(currentProject.startDate).format('YYYY-MM-DD') : '-'}</p>
+                    </Col>
+                    <Col span={12}>
+                      <p><strong>结束日期：</strong>{currentProject.endDate ? dayjs(currentProject.endDate).format('YYYY-MM-DD') : '-'}</p>
+                    </Col>
+                  </Row>
+                </div>
+
+                <Divider />
+
+                <div style={{ marginBottom: 24 }}>
+                  <h3 style={{ marginBottom: 16, color: '#1890ff' }}>项目成员</h3>
+                  {currentProject.members?.length > 0 ? (
+                    <List
+                      size="small"
+                      dataSource={currentProject.members}
+                      renderItem={(member) => (
+                        <List.Item>{member.name} - {member.title}</List.Item>
+                      )}
+                    />
+                  ) : (
+                    <p style={{ color: '#999' }}>暂无成员</p>
+                  )}
+                </div>
+
+                <Divider />
+
+                <div style={{ marginBottom: 24 }}>
+                  <h3 style={{ marginBottom: 16, color: '#1890ff' }}>项目描述</h3>
+                  <p>{currentProject.description || '暂无描述'}</p>
+                </div>
+
+                {currentProject.objectives && (
+                  <>
+                    <Divider />
+                    <div>
+                      <h3 style={{ marginBottom: 16, color: '#1890ff' }}>项目目标</h3>
+                      <p>{currentProject.objectives}</p>
+                    </div>
+                  </>
+                )}
+              </TabPane>
+
+              <TabPane
+                tab={
+                  <span>
+                    <FundOutlined /> 预算分配
+                  </span>
+                }
+                key="budget"
+              >
+                <div>
+                  <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <h3 style={{ margin: 0, color: '#1890ff' }}>预算分配与执行进度</h3>
+                    {isManager && (
+                      <Button type="primary" icon={<PlusOutlined />} onClick={handleCreateBudget}>
+                        添加预算分配
+                      </Button>
+                    )}
+                  </div>
+
+                  <Card style={{ marginBottom: 16 }}>
+                    <Row gutter={16}>
+                      <Col span={8}>
+                        <Statistic
+                          title="总预算"
+                          value={budgetSummary.totalBudget}
+                          suffix="万元"
+                          prefix={<DollarOutlined />}
+                          valueStyle={{ color: '#1890ff' }}
+                        />
+                      </Col>
+                      <Col span={8}>
+                        <Statistic
+                          title="已使用"
+                          value={budgetSummary.totalUsed}
+                          suffix="万元"
+                          prefix={<DollarOutlined />}
+                          valueStyle={{ color: '#fa8c16' }}
+                        />
+                      </Col>
+                      <Col span={8}>
+                        <Statistic
+                          title="总体执行率"
+                          value={budgetSummary.totalBudget > 0 ? (budgetSummary.totalUsed / budgetSummary.totalBudget * 100).toFixed(1) : 0}
+                          suffix="%"
+                          valueStyle={{ 
+                            color: budgetSummary.totalBudget > 0 && (budgetSummary.totalUsed / budgetSummary.totalBudget) >= 0.8 ? '#fa8c16' : '#52c41a' 
+                          }}
+                        />
+                      </Col>
+                    </Row>
+                  </Card>
+
+                  <Table
+                    columns={budgetColumns}
+                    dataSource={budgetAllocations}
+                    rowKey="_id"
+                    loading={budgetLoading}
+                    pagination={false}
+                    scroll={{ x: 900 }}
+                    locale={{
+                      emptyText: '暂无预算分配记录，请点击"添加预算分配"按钮创建'
+                    }}
+                  />
+                </div>
+              </TabPane>
+            </Tabs>
           </div>
         )}
+      </Modal>
+
+      <Modal
+        title={budgetMode === 'create' ? '添加预算分配' : '编辑预算分配'}
+        open={isBudgetModalOpen}
+        onOk={handleBudgetSubmit}
+        onCancel={() => setIsBudgetModalOpen(false)}
+        width={600}
+        okText="确定"
+        cancelText="取消"
+      >
+        <Form
+          form={budgetForm}
+          layout="vertical"
+          className="modal-form"
+        >
+          <Form.Item
+            name="category"
+            label="预算类别"
+            rules={[{ required: true, message: '请选择预算类别' }]}
+          >
+            <Select placeholder="请选择预算类别">
+              {budgetCategories.map(category => (
+                <Option key={category} value={category}>{category}</Option>
+              ))}
+            </Select>
+          </Form.Item>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item
+                name="amount"
+                label="分配金额（万元）"
+                rules={[{ required: true, message: '请输入分配金额' }]}
+              >
+                <InputNumber
+                  style={{ width: '100%' }}
+                  placeholder="请输入分配金额"
+                  min={0}
+                  precision={2}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="usedAmount"
+                label="已使用金额（万元）"
+              >
+                <InputNumber
+                  style={{ width: '100%' }}
+                  placeholder="请输入已使用金额"
+                  min={0}
+                  precision={2}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item
+            name="description"
+            label="描述"
+          >
+            <TextArea placeholder="请输入描述（可选）" rows={3} />
+          </Form.Item>
+        </Form>
       </Modal>
     </div>
   );

@@ -10,6 +10,13 @@ const initialState = {
     limit: 10,
     pages: 0,
   },
+  pendingScrapApplications: [],
+  pendingScrapPagination: {
+    total: 0,
+    page: 1,
+    limit: 10,
+    pages: 0,
+  },
   stats: null,
   loading: false,
   error: null,
@@ -100,6 +107,44 @@ export const addMaintenance = createAsyncThunk(
       return response.data;
     } catch (error) {
       return rejectWithValue(error.response?.data?.message || '添加维护记录失败');
+    }
+  }
+);
+
+export const applyScrapEquipment = createAsyncThunk(
+  'equipment/applyScrapEquipment',
+  async ({ id, data }, { rejectWithValue, dispatch }) => {
+    try {
+      const response = await equipmentApi.applyScrap(id, data);
+      dispatch(fetchEquipment({ page: 1, limit: 10 }));
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data?.message || '申请报废失败');
+    }
+  }
+);
+
+export const approveScrapEquipment = createAsyncThunk(
+  'equipment/approveScrapEquipment',
+  async ({ id, data }, { rejectWithValue, dispatch }) => {
+    try {
+      const response = await equipmentApi.approveScrap(id, data);
+      dispatch(fetchEquipment({ page: 1, limit: 10 }));
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data?.message || '审批报废申请失败');
+    }
+  }
+);
+
+export const fetchPendingScrapApplications = createAsyncThunk(
+  'equipment/fetchPendingScrapApplications',
+  async (params, { rejectWithValue }) => {
+    try {
+      const response = await equipmentApi.getPendingScrapApplications(params);
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data?.message || '获取待审批报废申请失败');
     }
   }
 );
@@ -224,6 +269,41 @@ const equipmentSlice = createSlice({
       .addCase(fetchEquipmentStats.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload;
+      })
+      .addCase(applyScrapEquipment.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(applyScrapEquipment.fulfilled, (state) => {
+        state.loading = false;
+      })
+      .addCase(applyScrapEquipment.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
+      .addCase(approveScrapEquipment.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(approveScrapEquipment.fulfilled, (state) => {
+        state.loading = false;
+      })
+      .addCase(approveScrapEquipment.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
+      .addCase(fetchPendingScrapApplications.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(fetchPendingScrapApplications.fulfilled, (state, action) => {
+        state.loading = false;
+        state.pendingScrapApplications = action.payload.equipment;
+        state.pendingScrapPagination = action.payload.pagination;
+      })
+      .addCase(fetchPendingScrapApplications.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
       });
   },
 });
@@ -233,6 +313,8 @@ export const { clearCurrentEquipment, clearError } = equipmentSlice.actions;
 export const selectEquipmentList = (state) => state.equipment.equipmentList;
 export const selectCurrentEquipment = (state) => state.equipment.currentEquipment;
 export const selectEquipmentPagination = (state) => state.equipment.pagination;
+export const selectPendingScrapApplications = (state) => state.equipment.pendingScrapApplications;
+export const selectPendingScrapPagination = (state) => state.equipment.pendingScrapPagination;
 export const selectEquipmentStats = (state) => state.equipment.stats;
 export const selectEquipmentLoading = (state) => state.equipment.loading;
 export const selectEquipmentError = (state) => state.equipment.error;

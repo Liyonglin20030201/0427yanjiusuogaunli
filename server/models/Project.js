@@ -11,6 +11,11 @@ const budgetAllocationSchema = new mongoose.Schema({
     required: true,
     min: 0
   },
+  usedAmount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
   description: {
     type: String
   }

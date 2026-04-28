@@ -151,6 +151,131 @@ router.delete('/:id', auth, authorize('admin'), async (req, res) => {
   }
 });
 
+router.get('/:id/budget-allocations', auth, async (req, res) => {
+  try {
+    const project = await Project.findById(req.params.id);
+    if (!project) {
+      return res.status(404).json({ message: '项目不存在' });
+    }
+
+    res.json({
+      budgetAllocations: project.budgetAllocations,
+      totalBudget: project.totalBudget,
+      totalUsed: project.usedBudget,
+    });
+  } catch (error) {
+    console.error('获取预算分配错误:', error);
+    res.status(500).json({ message: '服务器错误' });
+  }
+});
+
+router.post('/:id/budget-allocations', auth, authorize('admin', 'manager'), [
+  body('category').isIn(['设备费', '材料费', '差旅费', '会议费', '劳务费', '其他']).withMessage('预算类别无效'),
+  body('amount').isNumeric().withMessage('预算金额必须是数字')
+], async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ errors: errors.array() });
+    }
+
+    const project = await Project.findById(req.params.id);
+    if (!project) {
+      return res.status(404).json({ message: '项目不存在' });
+    }
+
+    const existingAllocation = project.budgetAllocations.find(
+      (a) => a.category === req.body.category
+    );
+    if (existingAllocation) {
+      return res.status(400).json({ message: '该类别的预算已存在，请使用更新接口' });
+    }
+
+    const newAllocation = {
+      category: req.body.category,
+      amount: req.body.amount,
+      usedAmount: req.body.usedAmount || 0,
+      description: req.body.description || '',
+    };
+
+    project.budgetAllocations.push(newAllocation);
+    await project.save();
+
+    res.json({
+      message: '预算分配创建成功',
+      budgetAllocation: newAllocation,
+    });
+  } catch (error) {
+    console.error('创建预算分配错误:', error);
+    res.status(500).json({ message: '服务器错误' });
+  }
+});
+
+router.put('/:id/budget-allocations/:allocationId', auth, authorize('admin', 'manager'), [
+  body('category').optional().isIn(['设备费', '材料费', '差旅费', '会议费', '劳务费', '其他']).withMessage('预算类别无效'),
+  body('amount').optional().isNumeric().withMessage('预算金额必须是数字'),
+  body('usedAmount').optional().isNumeric().withMessage('已使用金额必须是数字')
+], async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ errors: errors.array() });
+    }
+
+    const project = await Project.findById(req.params.id);
+    if (!project) {
+      return res.status(404).json({ message: '项目不存在' });
+    }
+
+    const allocation = project.budgetAllocations.id(req.params.allocationId);
+    if (!allocation) {
+      return res.status(404).json({ message: '预算分配不存在' });
+    }
+
+    if (req.body.category && req.body.category !== allocation.category) {
+      const existingAllocation = project.budgetAllocations.find(
+        (a) => a._id.toString() !== req.params.allocationId && a.category === req.body.category
+      );
+      if (existingAllocation) {
+        return res.status(400).json({ message: '该类别的预算已存在' });
+      }
+    }
+
+    Object.assign(allocation, req.body);
+    await project.save();
+
+    res.json({
+      message: '预算分配更新成功',
+      budgetAllocation: allocation,
+    });
+  } catch (error) {
+    console.error('更新预算分配错误:', error);
+    res.status(500).json({ message: '服务器错误' });
+  }
+});
+
+router.delete('/:id/budget-allocations/:allocationId', auth, authorize('admin', 'manager'), async (req, res) => {
+  try {
+    const project = await Project.findById(req.params.id);
+    if (!project) {
+      return res.status(404).json({ message: '项目不存在' });
+    }
+
+    const allocation = project.budgetAllocations.id(req.params.allocationId);
+    if (!allocation) {
+      return res.status(404).json({ message: '预算分配不存在' });
+    }
+
+    allocation.remove();
+    await project.save();
+
+    res.json({ message: '预算分配删除成功' });
+  } catch (error) {
+    console.error('删除预算分配错误:', error);
+    res.status(500).json({ message: '服务器错误' });
+  }
+});
+
 router.get('/stats/summary', auth, async (req, res) => {
   try {
     const total = await Project.countDocuments();

@@ -254,6 +254,130 @@ router.post('/:id/maintenance', auth, authorize('admin', 'manager'), [
   }
 });
 
+router.post('/:id/apply-scrap', auth, [
+  body('reason').notEmpty().withMessage('报废申请理由不能为空')
+], async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ errors: errors.array() });
+    }
+
+    const equipment = await Equipment.findById(req.params.id);
+    if (!equipment) {
+      return res.status(404).json({ message: '设备不存在' });
+    }
+
+    if (['已报废', '借用中'].includes(equipment.status)) {
+      return res.status(400).json({ message: '该设备当前状态无法申请报废' });
+    }
+
+    if (equipment.scrapApplication && equipment.scrapApplication.status === '待审批') {
+      return res.status(400).json({ message: '该设备已有待审批的报废申请' });
+    }
+
+    equipment.scrapApplication = {
+      applicant: req.user.personnel,
+      reason: req.body.reason,
+      status: '待审批',
+      applicationDate: new Date()
+    };
+    equipment.status = '待报废';
+
+    await equipment.save();
+
+    const populatedEquipment = await Equipment.findById(equipment._id)
+      .populate('scrapApplication.applicant', 'name title department');
+
+    res.json({
+      message: '报废申请提交成功',
+      equipment: populatedEquipment
+    });
+  } catch (error) {
+    console.error('申请报废错误:', error);
+    res.status(500).json({ message: '服务器错误' });
+  }
+});
+
+router.put('/:id/approve-scrap', auth, authorize('admin', 'manager'), [
+  body('status').isIn(['已通过', '已驳回']).withMessage('审批状态无效'),
+  body('approvalComment').optional()
+], async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ errors: errors.array() });
+    }
+
+    const equipment = await Equipment.findById(req.params.id);
+    if (!equipment) {
+      return res.status(404).json({ message: '设备不存在' });
+    }
+
+    if (!equipment.scrapApplication || equipment.scrapApplication.status !== '待审批') {
+      return res.status(400).json({ message: '该设备没有待审批的报废申请' });
+    }
+
+    equipment.scrapApplication.status = req.body.status;
+    equipment.scrapApplication.approver = req.user.personnel;
+    equipment.scrapApplication.approvalDate = new Date();
+    equipment.scrapApplication.approvalComment = req.body.approvalComment || '';
+
+    if (req.body.status === '已通过') {
+      equipment.status = '已报废';
+      equipment.scrapReason = equipment.scrapApplication.reason;
+      equipment.scrapDate = new Date();
+      equipment.scrapApprover = req.user.personnel;
+    } else {
+      equipment.status = '可用';
+    }
+
+    await equipment.save();
+
+    const populatedEquipment = await Equipment.findById(equipment._id)
+      .populate('scrapApplication.applicant', 'name title department')
+      .populate('scrapApplication.approver', 'name title department');
+
+    res.json({
+      message: req.body.status === '已通过' ? '报废申请已通过，设备已报废' : '报废申请已驳回',
+      equipment: populatedEquipment
+    });
+  } catch (error) {
+    console.error('审批报废申请错误:', error);
+    res.status(500).json({ message: '服务器错误' });
+  }
+});
+
+router.get('/scrap-applications/pending', auth, authorize('admin', 'manager'), async (req, res) => {
+  try {
+    const { page = 1, limit = 10 } = req.query;
+    const filter = {
+      'scrapApplication.status': '待审批'
+    };
+
+    const total = await Equipment.countDocuments(filter);
+    const equipment = await Equipment.find(filter)
+      .populate('manager', 'name title department')
+      .populate('scrapApplication.applicant', 'name title department')
+      .sort({ 'scrapApplication.applicationDate': -1 })
+      .limit(limit * 1)
+      .skip((page - 1) * limit);
+
+    res.json({
+      equipment,
+      pagination: {
+        total,
+        page: parseInt(page),
+        limit: parseInt(limit),
+        pages: Math.ceil(total / limit)
+      }
+    });
+  } catch (error) {
+    console.error('获取待审批报废申请错误:', error);
+    res.status(500).json({ message: '服务器错误' });
+  }
+});
+
 router.post('/:id/scrap', auth, authorize('admin'), [
   body('scrapReason').notEmpty().withMessage('报废原因不能为空')
 ], async (req, res) => {
