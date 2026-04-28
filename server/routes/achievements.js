@@ -26,7 +26,7 @@ router.get('/', auth, async (req, res) => {
     const achievements = await Achievement.find(filter)
       .populate('authors', 'name title department')
       .populate('reviewer', 'name title')
-      .populate('project', 'name projectId')
+      .populate('projects', 'name projectId')
       .sort({ createdAt: -1 })
       .limit(limit * 1)
       .skip((page - 1) * limit);
@@ -51,7 +51,7 @@ router.get('/:id', auth, async (req, res) => {
     const achievement = await Achievement.findById(req.params.id)
       .populate('authors', 'name title department email phone')
       .populate('reviewer', 'name title department')
-      .populate('project', 'name projectId status');
+      .populate('projects', 'name projectId status');
 
     if (!achievement) {
       return res.status(404).json({ message: '成果不存在' });
@@ -89,7 +89,7 @@ router.post('/', auth, [
 
     const populatedAchievement = await Achievement.findById(achievement._id)
       .populate('authors', 'name title department')
-      .populate('project', 'name projectId');
+      .populate('projects', 'name projectId');
 
     res.status(201).json({
       message: '成果提交成功',
@@ -129,7 +129,7 @@ router.put('/:id', auth, [
 
     const populatedAchievement = await Achievement.findById(achievement._id)
       .populate('authors', 'name title department')
-      .populate('project', 'name projectId');
+      .populate('projects', 'name projectId');
 
     res.json({
       message: '成果更新成功',
@@ -210,6 +210,72 @@ router.get('/stats/summary', auth, async (req, res) => {
     });
   } catch (error) {
     console.error('获取成果统计错误:', error);
+    res.status(500).json({ message: '服务器错误' });
+  }
+});
+
+router.get('/stats/personnel/:personnelId', auth, async (req, res) => {
+  try {
+    const { personnelId } = req.params;
+    const { year, type } = req.query;
+
+    let filter = {
+      authors: personnelId,
+      status: '审核通过'
+    };
+
+    if (type) {
+      filter.type = type;
+    }
+
+    const achievements = await Achievement.find(filter)
+      .populate('authors', 'name title')
+      .populate('projects', 'name projectId')
+      .sort({ submitDate: -1 });
+
+    let filteredAchievements = achievements;
+    if (year) {
+      filteredAchievements = achievements.filter(a => {
+        const submitYear = new Date(a.submitDate).getFullYear();
+        return submitYear === parseInt(year);
+      });
+    }
+
+    const stats = {
+      total: filteredAchievements.length,
+      papers: filteredAchievements.filter(a => a.type === '论文').length,
+      patents: filteredAchievements.filter(a => a.type === '专利').length,
+      awards: filteredAchievements.filter(a => a.type === '奖项').length,
+      byYear: {}
+    };
+
+    const years = [...new Set(filteredAchievements.map(a => 
+      new Date(a.submitDate).getFullYear()
+    ))].sort((a, b) => b - a);
+
+    years.forEach(year => {
+      stats.byYear[year] = filteredAchievements.filter(a => 
+        new Date(a.submitDate).getFullYear() === year
+      ).length;
+    });
+
+    const Project = require('../models/Project');
+    const relatedProjects = await Project.find({
+      $or: [
+        { leader: personnelId },
+        { members: personnelId }
+      ],
+      status: { $ne: '终止' }
+    }).populate('leader', 'name');
+
+    res.json({
+      stats,
+      achievements: filteredAchievements,
+      relatedProjects,
+      years
+    });
+  } catch (error) {
+    console.error('获取人员成果统计错误:', error);
     res.status(500).json({ message: '服务器错误' });
   }
 });

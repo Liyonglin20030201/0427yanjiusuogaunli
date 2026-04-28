@@ -43,10 +43,10 @@ const achievementSchema = new mongoose.Schema({
   reviewComment: {
     type: String
   },
-  project: {
+  projects: [{
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Project'
-  },
+  }],
   paperDetails: {
     journal: {
       type: String

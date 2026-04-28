@@ -21,6 +21,33 @@ const budgetAllocationSchema = new mongoose.Schema({
   }
 });
 
+const budgetWarningSchema = new mongoose.Schema({
+  warningType: {
+    type: String,
+    enum: ['即将超支', '已超支'],
+    required: true
+  },
+  usageRate: {
+    type: Number,
+    required: true
+  },
+  threshold: {
+    type: Number,
+    required: true
+  },
+  createdAt: {
+    type: Date,
+    default: Date.now
+  },
+  acknowledged: {
+    type: Boolean,
+    default: false
+  },
+  acknowledgedAt: {
+    type: Date
+  }
+});
+
 const projectSchema = new mongoose.Schema({
   projectId: {
     type: String,
@@ -101,9 +128,29 @@ const projectSchema = new mongoose.Schema({
     completedAt: {
       type: Date
     }
-  }]
+  }],
+  budgetWarningThreshold: {
+    type: Number,
+    default: 80,
+    min: 0,
+    max: 100
+  },
+  budgetWarnings: [budgetWarningSchema]
 }, {
-  timestamps: true
+  timestamps: true,
+  toJSON: { virtuals: true },
+  toObject: { virtuals: true }
+});
+
+projectSchema.virtual('budgetUsageRate').get(function() {
+  if (this.totalBudget > 0) {
+    return Math.round((this.usedBudget / this.totalBudget) * 100);
+  }
+  return 0;
+});
+
+projectSchema.virtual('remainingBudget').get(function() {
+  return Math.max(0, this.totalBudget - this.usedBudget);
 });
 
 module.exports = mongoose.model('Project', projectSchema);

@@ -103,6 +103,7 @@ const AchievementPage = () => {
     setCurrentAchievement(record);
     form.setFieldsValue({
       ...record,
+      projects: record.projects?.map(p => p._id || p) || [],
       submitDate: record.submitDate ? dayjs(record.submitDate) : null,
       paperDetails: record.paperDetails ? {
         ...record.paperDetails,
@@ -234,10 +235,20 @@ const AchievementPage = () => {
     },
     {
       title: '关联项目',
-      dataIndex: 'project',
-      key: 'project',
-      width: 150,
-      render: (project) => project?.name || '-',
+      dataIndex: 'projects',
+      key: 'projects',
+      width: 200,
+      render: (projects) => {
+        if (!projects || projects.length === 0) return '-';
+        return (
+          <Space size={[0, 4]} wrap>
+            {projects.slice(0, 2).map((p, idx) => (
+              <Tag key={idx} size="small">{p?.name || p}</Tag>
+            ))}
+            {projects.length > 2 && <Tag size="small">+{projects.length - 2}</Tag>}
+          </Space>
+        );
+      },
     },
     {
       title: '提交日期',
@@ -443,10 +454,17 @@ const AchievementPage = () => {
             </Col>
             <Col span={12}>
               <Form.Item
-                name="project"
+                name="projects"
                 label="关联项目"
               >
-                <Select placeholder="请选择关联项目" allowClear showSearch optionFilterProp="children">
+                <Select 
+                  placeholder="请选择关联项目（可多选）" 
+                  allowClear 
+                  showSearch 
+                  optionFilterProp="children"
+                  mode="multiple"
+                  maxTagCount={2}
+                >
                   {projectList.map(p => (
                     <Option key={p._id} value={p._id}>{p.name}</Option>
                   ))}
@@ -660,7 +678,16 @@ const AchievementPage = () => {
               <p><strong>作者：</strong>{currentAchievement.authorNames}</p>
               <Row gutter={16}>
                 <Col span={12}>
-                  <p><strong>关联项目：</strong>{currentAchievement.project?.name || '-'}</p>
+                  <p>
+                    <strong>关联项目：</strong>
+                    {currentAchievement.projects && currentAchievement.projects.length > 0 ? (
+                      <Space wrap>
+                        {currentAchievement.projects.map((p, idx) => (
+                          <Tag key={idx}>{p?.name || p}</Tag>
+                        ))}
+                      </Space>
+                    ) : '-'}
+                  </p>
                 </Col>
                 <Col span={12}>
                   <p><strong>提交日期：</strong>{currentAchievement.submitDate ? dayjs(currentAchievement.submitDate).format('YYYY-MM-DD') : '-'}</p>

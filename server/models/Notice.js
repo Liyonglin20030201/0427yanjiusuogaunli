@@ -13,7 +13,7 @@ const noticeSchema = new mongoose.Schema({
   },
   type: {
     type: String,
-    enum: ['通知', '公告', '学术活动', '会议通知', '其他'],
+    enum: ['通知', '公告', '学术活动', '会议通知', '经费预警', '其他'],
     required: true
   },
   content: {

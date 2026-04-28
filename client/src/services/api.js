@@ -57,6 +57,10 @@ export const projectApi = {
   update: (id, data) => api.put(`/projects/${id}`, data),
   delete: (id) => api.delete(`/projects/${id}`),
   getStats: () => api.get('/projects/stats/summary'),
+  getBudgetOverview: () => api.get('/projects/stats/budget-overview'),
+  updateWarningThreshold: (projectId, data) => api.put(`/projects/${projectId}/warning-threshold`, data),
+  checkBudgetWarnings: () => api.post('/projects/check-budget-warnings'),
+  getProjectAchievements: (projectId) => api.get(`/projects/${projectId}/achievements`),
   getBudgetAllocations: (projectId) => api.get(`/projects/${projectId}/budget-allocations`),
   createBudgetAllocation: (projectId, data) => api.post(`/projects/${projectId}/budget-allocations`, data),
   updateBudgetAllocation: (projectId, allocationId, data) => api.put(`/projects/${projectId}/budget-allocations/${allocationId}`, data),
@@ -71,6 +75,7 @@ export const achievementApi = {
   review: (id, data) => api.put(`/achievements/${id}/review`, data),
   delete: (id) => api.delete(`/achievements/${id}`),
   getStats: () => api.get('/achievements/stats/summary'),
+  getPersonnelStats: (personnelId, params) => api.get(`/achievements/stats/personnel/${personnelId}`, { params }),
 };
 
 export const equipmentApi = {

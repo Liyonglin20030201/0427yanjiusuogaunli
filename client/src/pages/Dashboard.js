@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Row, Col, Card, Statistic, Table, Tag, Spin, message } from 'antd';
+import { Row, Col, Card, Statistic, Table, Tag, Spin, message, Progress, Alert, Empty } from 'antd';
 import {
   TeamOutlined,
   ProjectOutlined,
@@ -7,10 +7,12 @@ import {
   ToolOutlined,
   NotificationOutlined,
   DollarOutlined,
+  WarningOutlined,
+  FundOutlined,
 } from '@ant-design/icons';
 import { useDispatch, useSelector } from 'react-redux';
 import { fetchPersonnelStats, selectPersonnelStats, selectPersonnelLoading } from '../features/personnel/personnelSlice';
-import { fetchProjectStats, selectProjectStats, selectProjectLoading } from '../features/projects/projectSlice';
+import { fetchProjectStats, selectProjectStats, selectProjectLoading, fetchBudgetOverview, selectBudgetOverview } from '../features/projects/projectSlice';
 import { fetchAchievementStats, selectAchievementStats, selectAchievementLoading } from '../features/achievements/achievementSlice';
 import { fetchEquipmentStats, selectEquipmentStats, selectEquipmentLoading } from '../features/equipment/equipmentSlice';
 import { fetchLatestNotices, selectLatestNotices, selectNoticeLoading } from '../features/notices/noticeSlice';
@@ -21,6 +23,7 @@ const Dashboard = () => {
   
   const personnelStats = useSelector(selectPersonnelStats);
   const projectStats = useSelector(selectProjectStats);
+  const budgetOverview = useSelector(selectBudgetOverview);
   const achievementStats = useSelector(selectAchievementStats);
   const equipmentStats = useSelector(selectEquipmentStats);
   const latestNotices = useSelector(selectLatestNotices);
@@ -38,6 +41,9 @@ const Dashboard = () => {
     dispatch(fetchProjectStats())
       .unwrap()
       .catch(() => message.error('获取项目统计失败'));
+    dispatch(fetchBudgetOverview())
+      .unwrap()
+      .catch(() => {});
     dispatch(fetchAchievementStats())
       .unwrap()
       .catch(() => message.error('获取成果统计失败'));
@@ -245,6 +251,114 @@ const Dashboard = () => {
                   </div>
                 ))}
               </div>
+            </Spin>
+          </Card>
+        </Col>
+      </Row>
+
+      <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
+        <Col xs={24} lg={12}>
+          <Card 
+            title={
+              <span>
+                <FundOutlined style={{ marginRight: 8 }} />
+                经费使用率排行
+              </span>
+            } 
+            className="chart-container"
+          >
+            <Spin spinning={projectLoading}>
+              {budgetOverview?.projectsByUsageRate?.length > 0 ? (
+                <div style={{ maxHeight: 400, overflow: 'auto' }}>
+                  {budgetOverview.projectsByUsageRate.slice(0, 10).map((project, index) => (
+                    <div key={project._id} style={{ marginBottom: 16, paddingBottom: 16, borderBottom: index < 9 ? '1px solid #f0f0f0' : 'none' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                        <span style={{ fontWeight: 500 }}>
+                          {index + 1}. {project.name}
+                        </span>
+                        <Tag color={project.budgetUsageRate >= 100 ? 'red' : project.budgetUsageRate >= 80 ? 'orange' : 'blue'}>
+                          {project.budgetUsageRate}%
+                        </Tag>
+                      </div>
+                      <Progress
+                        percent={Math.min(project.budgetUsageRate, 100)}
+                        size="small"
+                        status={project.budgetUsageRate >= 100 ? 'exception' : project.budgetUsageRate >= 80 ? 'active' : 'normal'}
+                        format={() => `${project.usedBudget}/${project.totalBudget} 万`}
+                      />
+                      <div style={{ marginTop: 4, fontSize: 12, color: '#999' }}>
+                        负责人: {project.leader?.name || '-'} | 剩余预算: ¥{project.remainingBudget?.toLocaleString() || 0} 万
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <Empty description="暂无项目数据" />
+              )}
+            </Spin>
+          </Card>
+        </Col>
+
+        <Col xs={24} lg={12}>
+          <Card 
+            title={
+              <span>
+                <WarningOutlined style={{ marginRight: 8, color: '#faad14' }} />
+                经费预警项目
+              </span>
+            } 
+            className="chart-container"
+          >
+            <Spin spinning={projectLoading}>
+              {(budgetOverview?.overBudgetProjects?.length > 0 || budgetOverview?.nearOverBudgetProjects?.length > 0) ? (
+                <div style={{ maxHeight: 400, overflow: 'auto' }}>
+                  {budgetOverview.overBudgetProjects?.length > 0 && (
+                    <div style={{ marginBottom: 16 }}>
+                      <Alert
+                        message={`已超支项目 (${budgetOverview.overBudgetProjects.length}个)`}
+                        type="error"
+                        showIcon
+                        style={{ marginBottom: 12 }}
+                      />
+                      {budgetOverview.overBudgetProjects.map((project, index) => (
+                        <div key={project._id} style={{ marginBottom: 12, padding: 12, background: '#fff2f0', borderRadius: 4 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                            <span style={{ fontWeight: 500, color: '#ff4d4f' }}>{project.name}</span>
+                            <Tag color="red">超支 {project.budgetUsageRate - 100}%</Tag>
+                          </div>
+                          <div style={{ fontSize: 12, color: '#666' }}>
+                            预算: ¥{project.totalBudget?.toLocaleString()}万 | 已使用: ¥{project.usedBudget?.toLocaleString()}万
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {budgetOverview.nearOverBudgetProjects?.length > 0 && (
+                    <div>
+                      <Alert
+                        message={`即将超支项目 (${budgetOverview.nearOverBudgetProjects.length}个)`}
+                        type="warning"
+                        showIcon
+                        style={{ marginBottom: 12 }}
+                      />
+                      {budgetOverview.nearOverBudgetProjects.map((project, index) => (
+                        <div key={project._id} style={{ marginBottom: 12, padding: 12, background: '#fffbe6', borderRadius: 4 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                            <span style={{ fontWeight: 500, color: '#faad14' }}>{project.name}</span>
+                            <Tag color="orange">使用率 {project.budgetUsageRate}%</Tag>
+                          </div>
+                          <div style={{ fontSize: 12, color: '#666' }}>
+                            预算: ¥{project.totalBudget?.toLocaleString()}万 | 剩余: ¥{project.remainingBudget?.toLocaleString()}万
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <Empty description="暂无经费预警项目" />
+              )}
             </Spin>
           </Card>
         </Col>

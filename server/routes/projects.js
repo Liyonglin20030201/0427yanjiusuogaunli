@@ -3,6 +3,7 @@ const router = express.Router();
 const { body, validationResult } = require('express-validator');
 const Project = require('../models/Project');
 const Personnel = require('../models/Personnel');
+const Notice = require('../models/Notice');
 const { auth, authorize } = require('../middleware/auth');
 
 router.get('/', auth, async (req, res) => {
@@ -286,7 +287,7 @@ router.get('/stats/summary', auth, async (req, res) => {
       { $group: { _id: '$status', count: { $sum: 1 }, totalBudget: { $sum: '$totalBudget' } } }
     ]);
     const totalBudget = await Project.aggregate([
-      { $group: { _id: null, total: { $sum: '$totalBudget' }, used: { $sum: '$usedBudget' } } }
+      { $group: { _id: null, total: { $sum: '$totalBudget' }, used: { $sum: '$usedBudget' } }
     ]);
 
     res.json({
@@ -297,6 +298,179 @@ router.get('/stats/summary', auth, async (req, res) => {
     });
   } catch (error) {
     console.error('获取项目统计错误:', error);
+    res.status(500).json({ message: '服务器错误' });
+  }
+});
+
+router.get('/stats/budget-overview', auth, async (req, res) => {
+  try {
+    const projects = await Project.find({ status: { $ne: '结题' } })
+      .populate('leader', 'name')
+      .sort({ totalBudget: -1 });
+
+    const projectsWithUsage = projects.map(project => ({
+      _id: project._id,
+      projectId: project.projectId,
+      name: project.name,
+      leader: project.leader,
+      totalBudget: project.totalBudget,
+      usedBudget: project.usedBudget,
+      remainingBudget: Math.max(0, project.totalBudget - project.usedBudget),
+      budgetUsageRate: project.totalBudget > 0 
+        ? Math.round((project.usedBudget / project.totalBudget) * 100) 
+        : 0,
+      budgetWarningThreshold: project.budgetWarningThreshold,
+    }));
+
+    const sortedByUsage = [...projectsWithUsage].sort((a, b) => b.budgetUsageRate - a.budgetUsageRate);
+
+    const overBudgetProjects = projectsWithUsage.filter(p => p.budgetUsageRate >= 100);
+    const nearOverBudgetProjects = projectsWithUsage.filter(p => 
+      p.budgetUsageRate >= p.budgetWarningThreshold && p.budgetUsageRate < 100
+    );
+
+    res.json({
+      projectsByUsageRate: sortedByUsage,
+      overBudgetProjects,
+      nearOverBudgetProjects,
+      totalBudget: projectsWithUsage.reduce((sum, p) => sum + p.totalBudget, 0),
+      totalUsed: projectsWithUsage.reduce((sum, p) => sum + p.usedBudget, 0),
+    });
+  } catch (error) {
+    console.error('获取经费概览错误:', error);
+    res.status(500).json({ message: '服务器错误' });
+  }
+});
+
+router.put('/:id/warning-threshold', auth, authorize('admin', 'manager'), [
+  body('threshold').isNumeric().withMessage('预警阈值必须是数字').custom(value => {
+    if (value < 0 || value > 100) {
+      throw new Error('预警阈值必须在0-100之间');
+    }
+    return true;
+  })
+], async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ errors: errors.array() });
+    }
+
+    const project = await Project.findById(req.params.id);
+    if (!project) {
+      return res.status(404).json({ message: '项目不存在' });
+    }
+
+    project.budgetWarningThreshold = req.body.threshold;
+    await project.save();
+
+    res.json({
+      message: '预警阈值设置成功',
+      budgetWarningThreshold: project.budgetWarningThreshold
+    });
+  } catch (error) {
+    console.error('设置预警阈值错误:', error);
+    res.status(500).json({ message: '服务器错误' });
+  }
+});
+
+router.post('/check-budget-warnings', auth, authorize('admin', 'manager'), async (req, res) => {
+  try {
+    const projects = await Project.find({ status: { $nin: ['结题', '终止'] } })
+      .populate('leader', 'name title');
+
+    const warnings = [];
+    const today = new Date();
+
+    for (const project of projects) {
+      if (project.totalBudget <= 0) continue;
+
+      const usageRate = (project.usedBudget / project.totalBudget) * 100;
+      const threshold = project.budgetWarningThreshold || 80;
+
+      const existingWarning = project.budgetWarnings?.find(w => 
+        !w.acknowledged && 
+        ((usageRate >= 100 && w.warningType === '已超支') ||
+         (usageRate >= threshold && usageRate < 100 && w.warningType === '即将超支'))
+      );
+
+      if (existingWarning) continue;
+
+      let warningType = null;
+      if (usageRate >= 100) {
+        warningType = '已超支';
+      } else if (usageRate >= threshold) {
+        warningType = '即将超支';
+      }
+
+      if (warningType) {
+        const warning = {
+          warningType,
+          usageRate: Math.round(usageRate),
+          threshold,
+          createdAt: today
+        };
+
+        if (!project.budgetWarnings) {
+          project.budgetWarnings = [];
+        }
+        project.budgetWarnings.push(warning);
+        await project.save();
+
+        warnings.push({
+          projectId: project.projectId,
+          projectName: project.name,
+          leader: project.leader?.name,
+          warningType,
+          usageRate: Math.round(usageRate),
+          threshold
+        });
+
+        const noticeContent = warningType === '已超支'
+          ? `项目【${project.name}】(${project.projectId})经费已超支！当前使用率：${Math.round(usageRate)}%，预算：¥${project.totalBudget.toLocaleString()}，已使用：¥${project.usedBudget.toLocaleString()}。请相关负责人关注。`
+          : `项目【${project.name}】(${project.projectId})经费使用率已超过${threshold}%预警阈值！当前使用率：${Math.round(usageRate)}%，预算：¥${project.totalBudget.toLocaleString()}，已使用：¥${project.usedBudget.toLocaleString()}。请相关负责人注意经费控制。`;
+
+        const noticeId = `WARN-${Date.now().toString().slice(-8)}`;
+        const notice = new Notice({
+          noticeId,
+          title: `经费预警：${warningType}通知 - ${project.name}`,
+          type: '经费预警',
+          content: noticeContent,
+          author: req.user.personnel || req.user._id,
+          publishDate: today,
+          priority: warningType === '已超支' ? '紧急' : '重要',
+          status: '已发布',
+          targetAudience: ['全体人员']
+        });
+        await notice.save();
+      }
+    }
+
+    res.json({
+      message: '经费预警检查完成',
+      newWarnings: warnings.length,
+      warnings
+    });
+  } catch (error) {
+    console.error('检查经费预警错误:', error);
+    res.status(500).json({ message: '服务器错误' });
+  }
+});
+
+router.get('/:id/achievements', auth, async (req, res) => {
+  try {
+    const Achievement = require('../models/Achievement');
+    const achievements = await Achievement.find({ 
+      projects: req.params.id,
+      status: '审核通过'
+    })
+      .populate('authors', 'name title')
+      .populate('projects', 'name projectId')
+      .sort({ submitDate: -1 });
+
+    res.json({ achievements });
+  } catch (error) {
+    console.error('获取项目成果错误:', error);
     res.status(500).json({ message: '服务器错误' });
   }
 });
