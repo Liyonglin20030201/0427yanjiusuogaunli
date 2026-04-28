@@ -6,6 +6,7 @@ import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Layout from './components/Layout';
 import PersonnelPage from './pages/personnel/PersonnelPage';
+import PersonnelProfilePage from './pages/personnel/PersonnelProfilePage';
 import ProjectPage from './pages/projects/ProjectPage';
 import AchievementPage from './pages/achievements/AchievementPage';
 import EquipmentPage from './pages/equipment/EquipmentPage';
@@ -39,6 +40,7 @@ function App() {
       }>
         <Route index element={<Dashboard />} />
         <Route path="personnel" element={<PersonnelPage />} />
+        <Route path="personnel/:id/profile" element={<PersonnelProfilePage />} />
         <Route path="projects" element={<ProjectPage />} />
         <Route path="achievements" element={<AchievementPage />} />
         <Route path="equipment" element={<EquipmentPage />} />

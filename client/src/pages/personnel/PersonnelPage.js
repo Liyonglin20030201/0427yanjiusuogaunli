@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Table,
   Button,
@@ -15,7 +16,7 @@ import {
   Row,
   Col,
 } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined, SearchOutlined, ReloadOutlined } from '@ant-design/icons';
+import { PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined, SearchOutlined, ReloadOutlined, TrophyOutlined } from '@ant-design/icons';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   fetchPersonnel,
@@ -34,6 +35,7 @@ const { Search } = Input;
 
 const PersonnelPage = () => {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const personnelList = useSelector(selectPersonnelList);
   const pagination = useSelector(selectPersonnelPagination);
   const loading = useSelector(selectPersonnelLoading);
@@ -99,6 +101,10 @@ const PersonnelPage = () => {
   const handleDetail = (record) => {
     setCurrentPersonnel(record);
     setIsDetailOpen(true);
+  };
+
+  const handleViewProfile = (record) => {
+    navigate(`/personnel/${record._id}/profile`);
   };
 
   const handleDelete = (id) => {
@@ -199,10 +205,10 @@ const PersonnelPage = () => {
     {
       title: '操作',
       key: 'action',
-      width: 180,
+      width: 220,
       fixed: 'right',
       render: (_, record) => (
-        <Space size="small">
+        <Space size="small" wrap>
           <Button
             type="link"
             icon={<EyeOutlined />}
@@ -210,6 +216,15 @@ const PersonnelPage = () => {
             size="small"
           >
             查看
+          </Button>
+          <Button
+            type="link"
+            icon={<TrophyOutlined />}
+            onClick={() => handleViewProfile(record)}
+            size="small"
+            style={{ color: '#722ed1' }}
+          >
+            科研画像
           </Button>
           {isManager && (
             <Button

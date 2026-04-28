@@ -30,6 +30,7 @@ import {
   ReloadOutlined,
   DollarOutlined,
   FundOutlined,
+  TrophyOutlined,
 } from '@ant-design/icons';
 import { useDispatch, useSelector } from 'react-redux';
 import {
@@ -37,10 +38,12 @@ import {
   createProject,
   updateProject,
   deleteProject,
+  fetchProjectAchievements,
   selectProjectList,
   selectProjectPagination,
   selectProjectLoading,
   selectCurrentUser,
+  selectProjectAchievements,
 } from '../../features/projects/projectSlice';
 import { fetchPersonnel, selectPersonnelList } from '../../features/personnel/personnelSlice';
 import { projectApi } from '../../services/api';
@@ -60,6 +63,7 @@ const ProjectPage = () => {
   const loading = useSelector(selectProjectLoading);
   const personnelList = useSelector(selectPersonnelList);
   const currentUser = useSelector(selectCurrentUser);
+  const projectAchievements = useSelector(selectProjectAchievements);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
@@ -154,6 +158,7 @@ const ProjectPage = () => {
   const handleDetail = (record) => {
     setCurrentProject(record);
     loadBudgetAllocations(record._id);
+    dispatch(fetchProjectAchievements(record._id));
     setIsDetailOpen(true);
   };
 
@@ -457,6 +462,61 @@ const ProjectPage = () => {
   const projectTypes = ['国家级', '省部级', '市级', '企业合作', '自主研发'];
   const projectStatuses = ['申请中', '立项', '进行中', '结题', '终止'];
   const progressOptions = ['0%', '25%', '50%', '75%', '100%'];
+
+  const achievementColumns = [
+    {
+      title: '成果类型',
+      dataIndex: 'type',
+      key: 'type',
+      width: 100,
+      render: (type) => {
+        const colorMap = {
+          '论文': 'blue',
+          '专利': 'purple',
+          '奖项': 'gold',
+        };
+        return <Tag color={colorMap[type] || 'default'}>{type}</Tag>;
+      },
+    },
+    {
+      title: '成果名称',
+      dataIndex: 'title',
+      key: 'title',
+      width: 200,
+      ellipsis: true,
+    },
+    {
+      title: '作者/发明人',
+      key: 'authors',
+      width: 150,
+      render: (_, record) => {
+        if (!record.authors || record.authors.length === 0) return '-';
+        const names = record.authors.slice(0, 2).map(a => a?.name || a).join(', ');
+        return record.authors.length > 2 ? `${names} 等${record.authors.length - 2}人` : names;
+      },
+    },
+    {
+      title: '提交日期',
+      dataIndex: 'submitDate',
+      key: 'submitDate',
+      width: 120,
+      render: (date) => date ? dayjs(date).format('YYYY-MM-DD') : '-',
+    },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      key: 'status',
+      width: 100,
+      render: (status) => {
+        const colorMap = {
+          '待审核': 'warning',
+          '审核通过': 'success',
+          '审核不通过': 'error',
+        };
+        return <Tag color={colorMap[status] || 'default'}>{status}</Tag>;
+      },
+    },
+  ];
 
   return (
     <div>
@@ -842,6 +902,30 @@ const ProjectPage = () => {
                     scroll={{ x: 900 }}
                     locale={{
                       emptyText: '暂无预算分配记录，请点击"添加预算分配"按钮创建'
+                    }}
+                  />
+                </div>
+              </TabPane>
+
+              <TabPane
+                tab={
+                  <span>
+                    <TrophyOutlined /> 关联成果
+                  </span>
+                }
+                key="achievements"
+              >
+                <div>
+                  <h3 style={{ marginBottom: 16, color: '#1890ff' }}>项目关联成果列表</h3>
+                  <Table
+                    columns={achievementColumns}
+                    dataSource={projectAchievements}
+                    rowKey="_id"
+                    loading={loading}
+                    pagination={false}
+                    scroll={{ x: 700 }}
+                    locale={{
+                      emptyText: '暂无关联成果'
                     }}
                   />
                 </div>

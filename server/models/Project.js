@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
 
+const DEFAULT_WARNING_THRESHOLD = 80;
+
 const budgetAllocationSchema = new mongoose.Schema({
   category: {
     type: String,
@@ -152,5 +154,13 @@ projectSchema.virtual('budgetUsageRate').get(function() {
 projectSchema.virtual('remainingBudget').get(function() {
   return Math.max(0, this.totalBudget - this.usedBudget);
 });
+
+projectSchema.statics.getDefaultWarningThreshold = function() {
+  return DEFAULT_WARNING_THRESHOLD;
+};
+
+projectSchema.statics.getEffectiveThreshold = function(project) {
+  return project?.budgetWarningThreshold ?? DEFAULT_WARNING_THRESHOLD;
+};
 
 module.exports = mongoose.model('Project', projectSchema);

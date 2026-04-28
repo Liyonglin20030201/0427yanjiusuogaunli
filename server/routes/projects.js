@@ -308,6 +308,8 @@ router.get('/stats/budget-overview', auth, async (req, res) => {
       .populate('leader', 'name')
       .sort({ totalBudget: -1 });
 
+    const defaultThreshold = Project.getDefaultWarningThreshold();
+
     const projectsWithUsage = projects.map(project => ({
       _id: project._id,
       projectId: project.projectId,
@@ -319,7 +321,7 @@ router.get('/stats/budget-overview', auth, async (req, res) => {
       budgetUsageRate: project.totalBudget > 0 
         ? Math.round((project.usedBudget / project.totalBudget) * 100) 
         : 0,
-      budgetWarningThreshold: project.budgetWarningThreshold,
+      budgetWarningThreshold: project.budgetWarningThreshold ?? defaultThreshold,
     }));
 
     const sortedByUsage = [...projectsWithUsage].sort((a, b) => b.budgetUsageRate - a.budgetUsageRate);
@@ -386,7 +388,7 @@ router.post('/check-budget-warnings', auth, authorize('admin', 'manager'), async
       if (project.totalBudget <= 0) continue;
 
       const usageRate = (project.usedBudget / project.totalBudget) * 100;
-      const threshold = project.budgetWarningThreshold || 80;
+      const threshold = Project.getEffectiveThreshold(project);
 
       const existingWarning = project.budgetWarnings?.find(w => 
         !w.acknowledged && 
@@ -461,8 +463,7 @@ router.get('/:id/achievements', auth, async (req, res) => {
   try {
     const Achievement = require('../models/Achievement');
     const achievements = await Achievement.find({ 
-      projects: req.params.id,
-      status: '审核通过'
+      projects: req.params.id
     })
       .populate('authors', 'name title')
       .populate('projects', 'name projectId')
